@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+<meta charset="utf-8">
+<title>Kumbukumbu za Mifugo</title>
+<meta name="claude:search" content="Programu ya daktari wa mifugo ya kuweka kumbukumbu za wateja, mifugo yao, matibabu, chanjo, kuzaliwa na magonjwa, pamoja na vikumbusho vya tarehe za kurudia. Inafanana na mfumo wa rekodi za kliniki ya mifugo (veterinary clinic records). Ina utafutaji na kuhamisha data kama CSV.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--tx:#1d2a22;--mu:#66736b;--ac:#2f7d4f;--acx:#fff;--bd:#dfe4dc;--wa:#c0392b;--ok:#2f7d4f;--am:#b9770e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a16;--card:#1d261f;--tx:#e8eee9;--mu:#99a69d;--ac:#5cbf84;--acx:#0f1a13;--bd:#2d3a30;--wa:#ff7b6b;--ok:#5cbf84;--am:#e8a93c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141a16;--card:#1d261f;--tx:#e8eee9;--mu:#99a69d;--ac:#5cbf84;--acx:#0f1a13;--bd:#2d3a30;--wa:#ff7b6b;--ok:#5cbf84;--am:#e8a93c;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:760px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:4px 0 2px}h2{font-size:17px;margin:0 0 8px}
+.sub{color:var(--mu);font-size:13px;margin-bottom:10px}
+.tabs{display:flex;gap:6px;margin:10px 0}
+.tabs button{flex:1;padding:10px 4px;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;font-size:14px}
+.tabs button.on{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weight:600}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;margin-bottom:8px}
+textarea{min-height:80px}
+label{font-size:13px;color:var(--mu);display:block;margin-bottom:2px}
+.btn{padding:10px 14px;border:0;border-radius:8px;background:var(--ac);color:var(--acx);font:inherit;font-weight:600}
+.btn.g{background:transparent;color:var(--ac);border:1px solid var(--bd)}
+.btn.d{background:transparent;color:var(--wa);border:1px solid var(--bd)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:0 0 auto}
+.item{cursor:pointer}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--bd);color:var(--mu)}
+.late{color:var(--wa);font-weight:600}.soon{color:var(--am);font-weight:600}.fine{color:var(--ok)}
+.vis{border-left:3px solid var(--ac);padding:4px 0 4px 10px;margin:8px 0}
+.mu{color:var(--mu);font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hide{display:none}
+#st{font-size:12px;color:var(--mu)}
+</style>
+</head>
+<body>
+<div class="w">
+<h1>🐄 Kumbukumbu za Mifugo</h1>
+<div class="sub">Wateja, mifugo, matibabu na chanjo — <span id="st">inapakia…</span></div>
+<div class="tabs">
+<button id="t0" class="on" onclick="tab(0)">Wateja</button>
+<button id="t1" onclick="tab(1)">Vikumbusho</button>
+<button id="t2" onclick="tab(2)">Zaidi</button>
+</div>
+<div id="v"></div>
+</div>
+<script>
+var clients=[],view=0,sel=null,q="",store=null,mode="";
+var KINDS=["Matibabu","Chanjo","Kuzaliwa","Ugonjwa","Upasuaji","Dawa ya minyoo/kupe","Uchunguzi","Mengineyo"];
+var TYPES=["Ng’ombe","Mbuzi","Kondoo","Kuku","Nguruwe","Mbwa","Paka","Punda","Ngamia","Sungura","Mwingine"];
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function days(d){return Math.round((new Date(d+"T00:00:00")-new Date(today()+"T00:00:00"))/864e5)}
+function fmt(d){if(!d)return "—";var p=d.split("-");return p[2]+"/"+p[1]+"/"+p[0]}
+
+/* ---------- Hifadhi: db ya Claude, la sivyo localStorage ---------- */
+function lsGet(){try{return JSON.parse(localStorage.getItem("vet-clients")||"[]")}catch(e){return []}}
+function lsSet(){try{localStorage.setItem("vet-clients",JSON.stringify(clients))}catch(e){}}
+function setStatus(t){$("st").textContent=t}
+async function init(){
+  var done=false;
+  try{
+    var user=await claude.use("user"),db=await claude.use("db");
+    if(db&&user){
+      var id=await user.id(),col=db.collection("data/users/"+id);
+      mode="db";
+      store={
+        save:function(c){return col.doc(c.id).set(c)},
+        del:function(c){return col.doc(c.id).delete()}
+      };
+      var t=setTimeout(function(){if(!done){setStatus("polepole… angalia mtandao")}},10000);
+      col.onSnapshot(function(s){
+        done=true;clearTimeout(t);
+        clients=s.docs.map(function(d){return d.data()}).map(function(c){return JSON.parse(JSON.stringify(c))});
+        setStatus("imehifadhiwa kwenye akaunti yako");render();
+      },function(){done=true;fallback()});
+      return;
+    }
+  }catch(e){}
+  fallback();
+}
+function fallback(){
+  mode="ls";clients=lsGet();
+  store={save:function(){lsSet()},del:function(){lsSet()}};
+  setStatus("imehifadhiwa kwenye kivinjari hiki tu");render();
+}
+
+/* ---------- UI ---------- */
+function tab(n){view=n;sel=null;for(var i=0;i<3;i++)$("t"+i).className=i==n?"on":"";render()}
+function render(){
+  if(view==1)return rem();
+  if(view==2)return more();
+  if(sel){var c=find(sel);if(c)return detail(c);sel=null}
+  list();
+}
+function find(id){return clients.filter(function(c){return c.id==id})[0]}
+function list(){
+  var r=clients.filter(function(c){
+    var s=(c.name+" "+c.phone+" "+c.place+" "+(c.animals||[]).map(function(a){return a.name+" "+a.type}).join(" ")).toLowerCase();
+    return s.indexOf(q.toLowerCase())>-1}).sort(function(a,b){return a.name.localeCompare(b.name)});
+  var h='<input id="sq" placeholder="Tafuta mteja, simu, mahali au mnyama…" value="'+esc(q)+'" oninput="q=this.value;list2()">';
+  h+='<button class="btn" style="width:100%;margin-bottom:10px" onclick="newClient()">+ Mteja mpya</button><div id="cl"></div>';
+  $("v").innerHTML=h;list2();
+}
+function list2(){
+  var r=clients.filter(function(c){
+    var s=(c.name+" "+c.phone+" "+c.place+" "+(c.animals||[]).map(function(a){return a.name+" "+a.type}).join(" ")).toLowerCase();
+    return s.indexOf(q.toLowerCase())>-1}).sort(function(a,b){return a.name.localeCompare(b.name)});
+  var h="";
+  if(!r.length)h='<div class="card mu">Hakuna wateja bado. Bonyeza “Mteja mpya”.</div>';
+  r.forEach(function(c){
+    h+='<div class="card item" onclick="open_(\''+c.id+'\')"><b>'+esc(c.name)+'</b><div class="mu">📍 '+esc(c.place||"—")+' · 📞 '+esc(c.phone||"—")+'</div><div class="mu">Mifugo: '+(c.animals||[]).length+' · Rekodi: '+(c.visits||[]).length+'</div></div>';
+  });
+  $("cl").innerHTML=h;
+}
+function open_(id){sel=id;render();window.scrollTo(0,0)}
+function newClient(){
+  $("v").innerHTML='<div class="card"><h2>Mteja mpya</h2><label>Jina</label><input id="n"><label>Mahali anapoishi</label><input id="p"><label>Nambari ya simu</label><input id="ph" type="tel"><div class="row"><button class="btn" onclick="saveClient()">Hifadhi</button><button class="btn g" onclick="render()">Ghairi</button></div></div>';
+}
+function saveClient(){
+  var n=$("n").value.trim();if(!n){$("n").focus();return}
+  var c={id:uid(),name:n,place:$("p").value.trim(),phone:$("ph").value.trim(),animals:[],visits:[],created:today()};
+  clients.push(c);persist(c);sel=c.id;render();
+}
+function persist(c){try{var p=store.save(c);if(p&&p.catch)p.catch(function(){setStatus("hitilafu ya kuhifadhi")})}catch(e){setStatus("hitilafu ya kuhifadhi")}}
+function detail(c){
+  var h='<button class="btn g" onclick="sel=null;render()">← Rudi</button>';
+  h+='<div class="card" style="margin-top:10px"><h2>'+esc(c.name)+'</h2><div class="mu">📍 '+esc(c.place||"—")+'</div><div class="row"><span class="mu">📞 '+esc(c.phone||"—")+'</span>'+(c.phone?'<a class="btn g" style="text-decoration:none" href="tel:'+esc(c.phone)+'">Piga</a>':'')+'</div><div class="row" style="margin-top:8px"><button class="btn g" onclick="editClient(\''+c.id+'\')">Hariri</button><button class="btn d" onclick="delClient(\''+c.id+'\')">Futa mteja</button></div></div>';
+  h+='<div class="card"><h2>Mifugo</h2>';
+  (c.animals||[]).forEach(function(a){
+    h+='<div class="vis"><b>'+esc(a.type)+(a.name?' — '+esc(a.name):'')+'</b>'+(a.count?' <span class="tag">idadi: '+esc(a.count)+'</span>':'')+'<div class="mu">Kuzaliwa: '+fmt(a.birth)+(a.sex?' · '+esc(a.sex):'')+(a.note?' · '+esc(a.note):'')+'</div><button class="btn d" style="padding:4px 10px;margin-top:4px" onclick="delAnimal(\''+c.id+'\',\''+a.id+'\')">Ondoa</button></div>';
+  });
+  if(!(c.animals||[]).length)h+='<div class="mu">Hakuna mifugo bado.</div>';
+  h+='<div id="af"></div><button class="btn g" style="margin-top:8px" onclick="animalForm(\''+c.id+'\')">+ Ongeza mnyama / kundi</button></div>';
+  h+='<div class="card"><h2>Rekodi za matibabu</h2><div id="vf"></div><button class="btn" onclick="visitForm(\''+c.id+'\')">+ Rekodi mpya</button>';
+  (c.visits||[]).slice().sort(function(a,b){return b.date.localeCompare(a.date)}).forEach(function(v){
+    var a=(c.animals||[]).filter(function(x){return x.id==v.animal})[0];
+    var nx=v.next?('<div class="'+cls(v.next)+'">Kurudia: '+fmt(v.next)+' ('+rel(v.next)+')</div>'):'';
+    h+='<div class="vis"><span class="tag">'+esc(v.kind)+'</span> <b>'+fmt(v.date)+'</b>'+(a?' · '+esc(a.type)+(a.name?' '+esc(a.name):''):'')+(v.diag?'<div><b>Utambuzi:</b> '+esc(v.diag)+'</div>':'')+'<div style="white-space:pre-wrap">'+esc(v.details)+'</div>'+((v.wt||v.temp)?'<div class="mu">'+(v.wt?'Uzito: '+esc(v.wt)+' kg ':'')+(v.temp?'Joto: '+esc(v.temp)+' °C':'')+'</div>':'')+(v.fee?'<div class="mu">Ada: '+esc(v.fee)+'</div>':'')+nx+'<button class="btn d" style="padding:4px 10px;margin-top:4px" onclick="delVisit(\''+c.id+'\',\''+v.id+'\')">Futa</button></div>';
+  });
+  $("v").innerHTML=h+'</div>';
+}
+function cls(d){var n=days(d);return n<0?"late":n<=7?"soon":"fine"}
+function rel(d){var n=days(d);return n<0?"imechelewa siku "+(-n):n==0?"leo":"baada ya siku "+n}
+function editClient(id){
+  var c=find(id);
+  $("v").innerHTML='<div class="card"><h2>Hariri mteja</h2><label>Jina</label><input id="n" value="'+esc(c.name)+'"><label>Mahali</label><input id="p" value="'+esc(c.place)+'"><label>Simu</label><input id="ph" value="'+esc(c.phone)+'"><div class="row"><button class="btn" onclick="upd(\''+id+'\')">Hifadhi</button><button class="btn g" onclick="render()">Ghairi</button></div></div>';
+}
+function upd(id){var c=find(id);c.name=$("n").value.trim()||c.name;c.place=$("p").value.trim();c.phone=$("ph").value.trim();persist(c);render()}
+function delClient(id){
+  var c=find(id);
+  $("v").innerHTML='<div class="card"><h2>Futa '+esc(c.name)+'?</h2><div class="mu">Rekodi zote za mteja huyu zitafutwa kabisa.</div><div class="row" style="margin-top:8px"><button class="btn d" onclick="doDel(\''+id+'\')">Ndiyo, futa</button><button class="btn g" onclick="render()">Hapana</button></div></div>';
+}
+function doDel(id){var c=find(id);clients=clients.filter(function(x){return x.id!=id});try{var p=store.del(c);if(p&&p.catch)p.catch(function(){})}catch(e){}if(mode=="ls")lsSet();sel=null;render()}
+function opts(a){return a.map(function(x){return '<option>'+esc(x)+'</option>'}).join("")}
+function animalForm(id){
+  $("af").innerHTML='<div class="card" style="background:var(--bg)"><label>Aina ya mnyama</label><select id="at">'+opts(TYPES)+'</select><label>Jina / namba ya sikio (hiari)</label><input id="an"><div class="two"><div><label>Idadi</label><input id="ac" type="number" min="1" value="1"></div><div><label>Jinsia</label><select id="as"><option value="">—</option><option>Dume</option><option>Jike</option></select></div></div><label>Tarehe ya kuzaliwa</label><input id="ab" type="date"><label>Maelezo (rangi, kuzaa, n.k.)</label><input id="ao"><div class="row"><button class="btn" onclick="addAnimal(\''+id+'\')">Hifadhi</button><button class="btn g" onclick="$(\'af\').innerHTML=\'\'">Ghairi</button></div></div>';
+}
+function addAnimal(id){
+  var c=find(id);c.animals=c.animals||[];
+  c.animals.push({id:uid(),type:$("at").value,name:$("an").value.trim(),count:$("ac").value,sex:$("as").value,birth:$("ab").value,note:$("ao").value.trim()});
+  persist(c);render();
+}
+function delAnimal(cid,aid){var c=find(cid);c.animals=c.animals.filter(function(a){return a.id!=aid});persist(c);render()}
+function visitForm(id){
+  var c=find(id);
+  if(!(c.animals||[]).length){$("vf").innerHTML='<div class="mu" style="margin-bottom:8px">Ongeza mnyama kwanza.</div>';return}
+  var ao=c.animals.map(function(a){return '<option value="'+a.id+'">'+esc(a.type+(a.name?' '+a.name:''))+'</option>'}).join("");
+  $("vf").innerHTML='<div class="card" style="background:var(--bg)"><label>Mnyama</label><select id="va">'+ao+'</select><label>Aina ya rekodi</label><select id="vk">'+opts(KINDS)+'</select><div class="two"><div><label>Tarehe</label><input id="vd" type="date" value="'+today()+'"></div><div><label>Tarehe ya kurudia</label><input id="vn" type="date"></div></div><label>Utambuzi / ugonjwa (hiari)</label><input id="vg"><label>Maelezo: dawa, kipimo, chanjo, matokeo</label><textarea id="vt"></textarea><div class="two"><div><label>Uzito (kg)</label><input id="vw" type="number" step="0.1"></div><div><label>Joto (°C)</label><input id="vtp" type="number" step="0.1"></div></div><label>Ada (hiari)</label><input id="vf2"><div class="row"><button class="btn" onclick="addVisit(\''+id+'\')">Hifadhi</button><button class="btn g" onclick="$(\'vf\').innerHTML=\'\'">Ghairi</button></div></div>';
+}
+function addVisit(id){
+  var c=find(id);c.visits=c.visits||[];
+  if(!$("vd").value){$("vd").focus();return}
+  c.visits.push({id:uid(),animal:$("va").value,kind:$("vk").value,date:$("vd").value,next:$("vn").value,diag:$("vg").value.trim(),details:$("vt").value.trim(),fee:$("vf2").value.trim(),wt:$("vw").value,temp:$("vtp").value});
+  persist(c);render();
+}
+function delVisit(cid,vid){var c=find(cid);c.visits=c.visits.filter(function(v){return v.id!=vid});persist(c);render()}
+
+function rem(){
+  var r=[];
+  clients.forEach(function(c){(c.visits||[]).forEach(function(v){
+    if(!v.next)return;
+    var later=(c.visits||[]).some(function(w){return w.animal==v.animal&&w.kind==v.kind&&w.date>=v.next});
+    if(later)return;
+    var a=(c.animals||[]).filter(function(x){return x.id==v.animal})[0];
+    r.push({c:c,v:v,a:a});
+  })});
+  r.sort(function(x,y){return x.v.next.localeCompare(y.v.next)});
+  var h='<div class="sub">Matibabu na chanjo za kurudia (zilizochelewa kwanza)</div>';
+  if(!r.length)h+='<div class="card mu">Hakuna vikumbusho.</div>';
+  r.forEach(function(x){
+    h+='<div class="card item" onclick="view=0;$(\'t0\').className=\'on\';$(\'t1\').className=\'\';open_(\''+x.c.id+'\')"><b>'+esc(x.c.name)+'</b> <span class="tag">'+esc(x.v.kind)+'</span><div class="mu">'+esc(x.a?x.a.type+(x.a.name?' '+x.a.name:''):'')+' · 📞 '+esc(x.c.phone||"—")+'</div><div class="'+cls(x.v.next)+'">'+fmt(x.v.next)+' — '+rel(x.v.next)+'</div></div>';
+  });
+  $("v").innerHTML=h;
+}
+function more(){
+  var tv=0,ta=0;clients.forEach(function(c){tv+=(c.visits||[]).length;ta+=(c.animals||[]).length});
+  $("v").innerHTML='<div class="card"><h2>Takwimu</h2><div>Wateja: <b>'+clients.length+'</b></div><div>Mifugo iliyosajiliwa: <b>'+ta+'</b></div><div>Rekodi za matibabu: <b>'+tv+'</b></div></div><div class="card"><h2>Hamisha rekodi</h2><div class="mu" style="margin-bottom:8px">Pakua nakala ya rekodi zote kama faili la CSV (inafunguka kwenye Excel).</div><button class="btn" onclick="exp()">Pakua CSV</button><div id="em" class="mu" style="margin-top:6px"></div></div>';
+}
+async function exp(){
+  var rows=[["Mteja","Mahali","Simu","Mnyama","Idadi","Kuzaliwa","Aina ya rekodi","Tarehe","Utambuzi","Maelezo","Kurudia","Ada"]];
+  clients.forEach(function(c){(c.visits||[]).forEach(function(v){
+    var a=(c.animals||[]).filter(function(x){return x.id==v.animal})[0]||{};
+    rows.push([c.name,c.place,c.phone,(a.type||"")+(a.name?" "+a.name:""),a.count||"",a.birth||"",v.kind,v.date,v.diag,v.details,v.next,v.fee]);
+  })});
+  var csv="\ufeff"+rows.map(function(r){return r.map(function(x){return '"'+String(x==null?"":x).replace(/"/g,'""')+'"'}).join(",")}).join("\r\n");
+  try{
+    var d=await claude.use("downloads");
+    if(!d){$("em").textContent="Upakuaji haupatikani hapa.";return}
+    await d.save({filename:"rekodi-za-mifugo-"+today()+".csv",data:csv});
+    $("em").textContent="Imekamilika.";
+  }catch(e){$("em").textContent="Haikuhifadhiwa."}
+}
+render();init();
+</script>
+</body>
+</html>
